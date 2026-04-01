@@ -1,0 +1,97 @@
+export type CellValue = string | number | boolean | null | undefined;
+
+export type StudentRow = Record<string, CellValue>;
+
+export interface ColumnMapping {
+  nameColumn: string;
+  studentIdColumn: string;
+  classSectionColumn: string;
+  scoreColumns: string[];
+  poMappings: Record<string, string>;
+}
+
+export interface UploadedFileConfig {
+  id: string;
+  subjectName: string;
+  file: File;
+  fileName: string;
+  headers: string[];
+  rows: StudentRow[];
+  previewRows: StudentRow[];
+  mapping: ColumnMapping;
+}
+
+export interface SubjectConfig {
+  name: string;
+  files: UploadedFileConfig[];
+}
+
+export interface NormalizedRow {
+  subjectName: string;
+  fileId: string;
+  fileName: string;
+  name: string;
+  studentId: string;
+  classSection?: string;
+  scores: Record<string, number | null>;
+  poMappings: Record<string, string>;
+  raw: StudentRow;
+}
+
+export interface AnalysisStat {
+  column: string;
+  mean: number;
+  median: number;
+  std: number;
+  min: number;
+  max: number;
+  passRate: number;
+  highRate: number;
+  midRate: number;
+  lowRate: number;
+  achievementRate: number;
+  achievementMet: boolean;
+}
+
+export interface UnderperformingStudent {
+  name: string;
+  studentId: string;
+  classSection: string;
+  score: number;
+  scoreLabel: string;
+  fileName: string;
+}
+
+export interface SectionSummary {
+  section: string;
+  studentCount: number;
+  mean: number;
+  achievementRate: number;
+  below60Count: number;
+}
+
+export interface POSummary {
+  poCode: string;
+  linkedColumns: string[];
+  studentCount: number;
+  mean: number;
+  highRate: number;
+  midRate: number;
+  lowRate: number;
+  achievementRate: number;
+  achievementMet: boolean;
+}
+
+export interface AnalysisResult {
+  subjectName: string;
+  totalStudents: number;
+  scoreColumns: string[];
+  stats: AnalysisStat[];
+  distribution: { range: string; count: number }[];
+  underperformingStudents: UnderperformingStudent[];
+  sectionSummaries: SectionSummary[];
+  poSummaries: POSummary[];
+  reportDraft: string;
+}
+
+export type Step = 1 | 2 | 3 | 4;

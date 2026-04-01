@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+:root {
+  --bg-main: #f7f3eb;
+  --panel: #fffdf8;
+  --ink: #171717;
+  --blue: #4f7cff;
+  --yellow: #ffd84d;
+  --green: #72e2a1;
+  --red: #ff8e7d;
+}
+
+body {
+  background:
+    radial-gradient(circle at top left, #fff7cc 0, transparent 22%),
+    radial-gradient(circle at top right, #dbe7ff 0, transparent 18%),
+    var(--bg-main);
+  color: var(--ink);
+  font-family: Inter, Pretendard, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+::selection {
+  background: #ffe680;
+  color: #171717;
+}
