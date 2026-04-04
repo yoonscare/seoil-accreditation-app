@@ -135,9 +135,16 @@ export function mergeNormalizedRows(files: UploadedFileConfig[]): {
     new Set(files.flatMap((file) => file.mapping.scoreColumns))
   );
   const maxScores: Record<string, number> = {};
+  // First, seed with auto-detected max scores from CSV headers
+  files.forEach((file) => {
+    Object.entries(file.detectedMaxScores ?? {}).forEach(([col, score]) => {
+      if (!(col in maxScores)) maxScores[col] = score;
+    });
+  });
+  // Then, override with user-specified max scores (higher priority)
   files.forEach((file) => {
     Object.entries(file.mapping.maxScores ?? {}).forEach(([col, score]) => {
-      if (!(col in maxScores)) maxScores[col] = score;
+      maxScores[col] = score;
     });
   });
 

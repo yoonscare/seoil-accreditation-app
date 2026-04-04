@@ -21,6 +21,8 @@ export interface UploadedFileConfig {
   rows: StudentRow[];
   previewRows: StudentRow[];
   mapping: ColumnMapping;
+  /** Auto-detected max scores from multi-row CSV headers */
+  detectedMaxScores: Record<string, number>;
 }
 
 export interface SubjectConfig {

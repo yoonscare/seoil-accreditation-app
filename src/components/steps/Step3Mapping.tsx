@@ -72,6 +72,7 @@ export default function Step3Mapping({
       files: config.files.map((file) => {
         const newScoreColumns = [...file.mapping.scoreColumns];
         const newPoMappings = { ...file.mapping.poMappings };
+        const newMaxScores = { ...file.mapping.maxScores };
 
         file.headers.forEach((key) => {
           const po = detectPO(key, file.headerLabels);
@@ -84,10 +85,21 @@ export default function Step3Mapping({
           }
         });
 
+        // Apply auto-detected max scores as defaults
+        const detected = file.detectedMaxScores ?? {};
+        for (const col of newScoreColumns) {
+          if (!(col in newMaxScores) && col in detected) {
+            newMaxScores[col] = detected[col];
+            changed = true;
+          }
+        }
+
         if (
           newScoreColumns.length !== file.mapping.scoreColumns.length ||
           Object.keys(newPoMappings).length !==
-            Object.keys(file.mapping.poMappings).length
+            Object.keys(file.mapping.poMappings).length ||
+          Object.keys(newMaxScores).length !==
+            Object.keys(file.mapping.maxScores).length
         ) {
           return {
             ...file,
@@ -95,6 +107,7 @@ export default function Step3Mapping({
               ...file.mapping,
               scoreColumns: newScoreColumns,
               poMappings: newPoMappings,
+              maxScores: newMaxScores,
             },
           };
         }
@@ -401,7 +414,7 @@ export default function Step3Mapping({
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {file.mapping.scoreColumns.map((column) => {
-                const currentMax = file.mapping.maxScores?.[column] ?? 100;
+                const currentMax = file.mapping.maxScores?.[column] ?? file.detectedMaxScores?.[column] ?? 100;
                 return (
                   <div
                     key={`${file.id}-${column}`}

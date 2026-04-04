@@ -8,6 +8,8 @@ export interface ParsedFileData {
   headerLabels: Record<string, string>;
   rows: StudentRow[];
   previewRows: StudentRow[];
+  /** Auto-detected max scores from multi-row headers (e.g. po2=64, po5=8) */
+  detectedMaxScores: Record<string, number>;
 }
 
 /** Convert 1-based column index to Excel-style letter: 1→A, 26→Z, 27→AA */
@@ -39,7 +41,7 @@ function parseCsv(file: File): Promise<ParsedFileData> {
       complete(results) {
         const rawRows = results.data ?? [];
         if (rawRows.length === 0) {
-          resolve({ headers: [], headerLabels: {}, rows: [], previewRows: [] });
+          resolve({ headers: [], headerLabels: {}, rows: [], previewRows: [], detectedMaxScores: {} });
           return;
         }
         resolve(buildFromRawRows(rawRows));
@@ -70,7 +72,7 @@ function parseExcel(file: File): Promise<ParsedFileData> {
         });
 
         if (rawRows.length === 0) {
-          resolve({ headers: [], headerLabels: {}, rows: [], previewRows: [] });
+          resolve({ headers: [], headerLabels: {}, rows: [], previewRows: [], detectedMaxScores: {} });
           return;
         }
 
@@ -85,34 +87,97 @@ function parseExcel(file: File): Promise<ParsedFileData> {
 }
 
 function buildFromRawRows(rawRows: unknown[][]): ParsedFileData {
-  const firstRow = rawRows[0] as unknown[];
-  const totalColumns = firstRow.length;
+  // Find header row: the row containing '순번'
+  let headerRowIndex = -1;
+  for (let r = 0; r < Math.min(rawRows.length, 10); r++) {
+    const row = rawRows[r] as unknown[];
+    if (row.some((cell) => String(cell ?? "").trim() === "순번")) {
+      headerRowIndex = r;
+      break;
+    }
+  }
 
-  // Build headers as Excel column letters (A, B, C...) and label map
+  // If no '순번' found, fall back to first row as header
+  if (headerRowIndex === -1) {
+    headerRowIndex = 0;
+  }
+
+  const headerRow = rawRows[headerRowIndex] as unknown[];
+  const totalColumns = Math.max(
+    ...rawRows.slice(0, headerRowIndex + 1).map((r) => (r as unknown[]).length),
+    headerRow.length
+  );
+
+  // Build headers as Excel column letters and label map from the detected header row
   const headers: string[] = [];
   const headerLabels: Record<string, string> = {};
 
   for (let i = 0; i < totalColumns; i++) {
     const letter = columnIndexToLetter(i + 1);
-    const originalText = String(firstRow[i] ?? "").trim();
+    const originalText = String(headerRow[i] ?? "").trim();
     headers.push(letter);
     headerLabels[letter] = originalText;
   }
 
-  // Build data rows keyed by column letter
-  const dataRows = rawRows.slice(1).map((raw) => {
-    const cells = raw as unknown[];
-    const obj: StudentRow = {};
-    headers.forEach((letter, i) => {
-      obj[letter] = (cells[i] as string | number | boolean | null | undefined) ?? "";
+  // Auto-detect max scores from the row just above the header row
+  // That row typically contains max score numbers (e.g. 64, 8, 8)
+  const detectedMaxScores: Record<string, number> = {};
+  if (headerRowIndex >= 1) {
+    const scoreRow = rawRows[headerRowIndex - 1] as unknown[];
+    // Also check rows above for category names containing PO identifiers
+    const categoryRows = rawRows.slice(0, headerRowIndex - 1);
+
+    for (let i = 0; i < totalColumns; i++) {
+      const letter = columnIndexToLetter(i + 1);
+      const scoreVal = Number(scoreRow[i]);
+
+      // Check if this column has a PO-like label in any of the category rows above
+      // or in the header row itself
+      let hasPo = false;
+      const headerText = String(headerRow[i] ?? "").toLowerCase();
+      if (/po\s*[1-7]/i.test(headerText)) {
+        hasPo = true;
+      }
+      for (const catRow of categoryRows) {
+        const catCell = String((catRow as unknown[])[i] ?? "").toLowerCase();
+        if (/po\s*[1-7]/i.test(catCell)) {
+          hasPo = true;
+          break;
+        }
+      }
+
+      // If this column is PO-related and the score row has a valid number
+      if (hasPo && !Number.isNaN(scoreVal) && scoreVal > 0) {
+        detectedMaxScores[letter] = scoreVal;
+      }
+    }
+  }
+
+  // Data rows start after the header row
+  const rawDataRows = rawRows.slice(headerRowIndex + 1);
+
+  // Filter: only rows where the first column (순번) is a number
+  const firstColIndex = 0;
+  const dataRows = rawDataRows
+    .filter((raw) => {
+      const cells = raw as unknown[];
+      const firstCell = String(cells[firstColIndex] ?? "").trim();
+      return firstCell !== "" && !Number.isNaN(Number(firstCell)) && !/합계|소계|총/.test(firstCell);
+    })
+    .map((raw) => {
+      const cells = raw as unknown[];
+      const obj: StudentRow = {};
+      headers.forEach((letter, i) => {
+        obj[letter] = (cells[i] as string | number | boolean | null | undefined) ?? "";
+      });
+      return obj;
     });
-    return obj;
-  });
 
   return {
     headers,
     headerLabels,
     rows: dataRows,
     previewRows: dataRows.slice(0, 3),
+    detectedMaxScores,
   };
 }

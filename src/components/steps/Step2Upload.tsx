@@ -92,6 +92,7 @@ export default function Step2Upload({
             rows: parsed.rows,
             previewRows: parsed.previewRows,
             mapping: createEmptyMapping(),
+            detectedMaxScores: parsed.detectedMaxScores,
           };
 
           return uploadedFile;
