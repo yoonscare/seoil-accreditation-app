@@ -5,7 +5,6 @@ export type StudentRow = Record<string, CellValue>;
 export interface ColumnMapping {
   nameColumn: string;
   studentIdColumn: string;
-  classSectionColumn: string;
   scoreColumns: string[];
   poMappings: Record<string, string>;
 }

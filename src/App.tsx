@@ -19,13 +19,33 @@ export default function App() {
     });
   }, [subjects]);
 
+  const isMapped = (file: SubjectConfig["files"][number]) =>
+    Boolean(file.mapping.nameColumn) &&
+    Boolean(file.mapping.studentIdColumn) &&
+    file.mapping.scoreColumns.length > 0;
+
   const runAnalysis = () => {
-    const analysisResults = configs.map((config) => {
-      const merged = mergeNormalizedRows(config.files);
-      return analyzeSubject(config.name, merged.rows, merged.scoreColumns);
-    });
+    const analysisResults = configs
+      .map((config) => {
+        const mappedFiles = config.files.filter(isMapped);
+        if (mappedFiles.length === 0) return null;
+        const merged = mergeNormalizedRows(mappedFiles);
+        return analyzeSubject(config.name, merged.rows, merged.scoreColumns);
+      })
+      .filter((r): r is AnalysisResult => r !== null);
 
     setResults(analysisResults);
+    setStep(4);
+  };
+
+  const runSingleFileAnalysis = (subjectName: string, fileId: string) => {
+    const config = configs.find((c) => c.name === subjectName);
+    const file = config?.files.find((f) => f.id === fileId);
+    if (!config || !file || !isMapped(file)) return;
+
+    const merged = mergeNormalizedRows([file]);
+    const result = analyzeSubject(config.name, merged.rows, merged.scoreColumns);
+    setResults([result]);
     setStep(4);
   };
 
@@ -117,6 +137,7 @@ export default function App() {
             onUpdate={setConfigs}
             onNext={runAnalysis}
             onBack={() => setStep(2)}
+            onAnalyzeSingle={runSingleFileAnalysis}
           />
         )}
         {step === 4 && (

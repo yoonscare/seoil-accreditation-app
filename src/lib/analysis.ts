@@ -95,7 +95,6 @@ export function createEmptyMapping(): ColumnMapping {
   return {
     nameColumn: "",
     studentIdColumn: "",
-    classSectionColumn: "",
     scoreColumns: [],
     poMappings: {},
   };
@@ -113,9 +112,7 @@ export function normalizeMappedFile(file: UploadedFileConfig): NormalizedRow[] {
       fileName: file.fileName,
       name: toText(row[file.mapping.nameColumn]),
       studentId: toText(row[file.mapping.studentIdColumn]),
-      classSection: file.mapping.classSectionColumn
-        ? toText(row[file.mapping.classSectionColumn])
-        : "",
+      classSection: file.fileName.replace(/\.(csv|xlsx|xls)$/i, ""),
       scores,
       poMappings: file.mapping.poMappings,
       raw: row,

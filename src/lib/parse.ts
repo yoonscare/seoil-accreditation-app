@@ -63,9 +63,30 @@ function parseExcel(file: File): Promise<ParsedFileData> {
       try {
         const workbook = XLSX.read(event.target?.result, { type: "array" });
         const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json<StudentRow>(worksheet, { defval: "" });
-        const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
-        resolve(buildParsedFileData(headers, rows));
+        // Use header:1 to get raw arrays, preserving actual cell text as headers
+        const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+          header: 1,
+          defval: "",
+        });
+
+        if (rawRows.length === 0) {
+          resolve({ headers: [], rows: [], previewRows: [] });
+          return;
+        }
+
+        const headers = (rawRows[0] as unknown[])
+          .map((v) => String(v ?? "").trim())
+          .filter(Boolean);
+        const dataRows = rawRows.slice(1).map((raw) => {
+          const cells = raw as unknown[];
+          const obj: StudentRow = {};
+          headers.forEach((header, i) => {
+            obj[header] = (cells[i] as string | number | boolean | null | undefined) ?? "";
+          });
+          return obj;
+        });
+
+        resolve(buildParsedFileData(headers, dataRows));
       } catch (error) {
         reject(error);
       }
