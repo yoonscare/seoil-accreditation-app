@@ -459,17 +459,19 @@ export default function Step3Mapping({
           <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
           <div className="space-y-1 text-sm text-blue-900">
             <p className="font-medium">
-              첫 번째 파일만 매핑하면 나머지 파일에 자동으로 적용됩니다.
+              매핑 방법: 이름 열, 학번 열을 선택하고, 각 PO 점수가 들어있는 열을 선택하세요.
             </p>
             <p>
-              <strong>필수:</strong> 이름, 학번, 성적 컬럼 선택
+              po2, po5 등으로 이름 붙인 열은 자동으로 인식됩니다.
+              수식으로 합산된 열(예: =J4+O4+P4+T4)도 결과값으로 읽힙니다.
             </p>
             <p>
+              <strong>필수:</strong> 이름, 학번, 성적 컬럼 선택 &nbsp;|&nbsp;
               <strong>선택:</strong> PO 연결
             </p>
             <p>
-              교수마다 양식이 달라도 괜찮아요. 첫 번째 파일을 매핑한 뒤 나머지에
-              일괄 적용하거나, 필요 시 개별 파일을 펼쳐 수정할 수 있습니다.
+              첫 번째 파일만 매핑하면 나머지 파일에 자동으로 적용됩니다.
+              교수마다 양식이 달라도 괜찮아요.
             </p>
             <p className="text-blue-700">
               컬럼은 엑셀 열 문자(A, B, C...)로 표시되며, 괄호 안에 실제 헤더

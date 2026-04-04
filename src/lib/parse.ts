@@ -56,11 +56,17 @@ function parseExcel(file: File): Promise<ParsedFileData> {
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const workbook = XLSX.read(event.target?.result, { type: "array" });
+        const workbook = XLSX.read(event.target?.result, {
+          type: "array",
+          cellFormula: false,
+          cellNF: false,
+          raw: false,
+        });
         const worksheet = workbook.Sheets[workbook.SheetNames[0]];
         const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
           header: 1,
-          defval: "",
+          raw: false,
+          defval: "0",
         });
 
         if (rawRows.length === 0) {
