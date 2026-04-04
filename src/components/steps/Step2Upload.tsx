@@ -64,9 +64,10 @@ export default function Step2Upload({
           const parsed = await parseFile(file);
           const fileId = buildFileId(file);
 
-          const guessedNameColumn = parsed.headers.find((header) =>
-            ["이름", "성명", "name", "학생명"].includes(header.toLowerCase())
-          );
+          const guessedNameColumn = parsed.headers.find((key) => {
+            const label = (parsed.headerLabels[key] ?? "").toLowerCase();
+            return ["이름", "성명", "name", "학생명"].includes(label);
+          });
 
           if (guessedNameColumn) {
             const unmasked = detectUnmaskedNames(parsed.rows, guessedNameColumn);
@@ -87,6 +88,7 @@ export default function Step2Upload({
             file,
             fileName: file.name,
             headers: parsed.headers,
+            headerLabels: parsed.headerLabels,
             rows: parsed.rows,
             previewRows: parsed.previewRows,
             mapping: createEmptyMapping(),
@@ -283,7 +285,10 @@ export default function Step2Upload({
                               {file.rows.length}행 · {file.headers.length}개 컬럼
                             </p>
                             <p className="text-xs text-gray-400 mt-1">
-                              헤더: {file.headers.join(", ")}
+                              헤더: {file.headers.map((key) => {
+                                const label = file.headerLabels?.[key];
+                                return label ? `${key}(${label})` : key;
+                              }).join(", ")}
                             </p>
                           </div>
                           <button

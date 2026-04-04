@@ -14,8 +14,22 @@ interface Props {
 
 const SEOIL_PO_CODES = ["PO1", "PO2", "PO3", "PO4", "PO5", "PO6", "PO7"];
 
-function detectPO(header: string): string | null {
-  const match = header.match(/PO\s*([1-7])/i);
+/** Display column as "A (원본텍스트)" or just "A" if label is empty/merged */
+function formatHeader(
+  key: string,
+  labels: Record<string, string>
+): string {
+  const label = labels[key];
+  return label ? `${key} (${label})` : key;
+}
+
+/** Detect PO from column key + original label text. Matches po1~po7 variants. */
+function detectPO(
+  key: string,
+  labels: Record<string, string>
+): string | null {
+  const text = `${key} ${labels[key] ?? ""}`;
+  const match = text.match(/po\s*([1-7])/i);
   return match ? `PO${match[1]}` : null;
 }
 
@@ -36,7 +50,7 @@ export default function Step3Mapping({
 }: Props) {
   const autoDetectedRef = useRef(false);
 
-  // Auto-detect PO mappings from header names on first render
+  // Auto-detect PO mappings from header labels on first render
   useEffect(() => {
     if (autoDetectedRef.current) return;
     autoDetectedRef.current = true;
@@ -48,13 +62,13 @@ export default function Step3Mapping({
         const newScoreColumns = [...file.mapping.scoreColumns];
         const newPoMappings = { ...file.mapping.poMappings };
 
-        file.headers.forEach((header) => {
-          const po = detectPO(header);
-          if (po && !newPoMappings[header]) {
-            if (!newScoreColumns.includes(header)) {
-              newScoreColumns.push(header);
+        file.headers.forEach((key) => {
+          const po = detectPO(key, file.headerLabels);
+          if (po && !newPoMappings[key]) {
+            if (!newScoreColumns.includes(key)) {
+              newScoreColumns.push(key);
             }
-            newPoMappings[header] = po;
+            newPoMappings[key] = po;
             changed = true;
           }
         });
@@ -128,8 +142,7 @@ export default function Step3Mapping({
     if (removing) {
       delete nextPoMappings[column];
     } else {
-      // Auto-detect PO from column name when adding
-      const po = detectPO(column);
+      const po = detectPO(column, targetFile.headerLabels);
       if (po) {
         nextPoMappings[column] = po;
       }
@@ -218,8 +231,8 @@ export default function Step3Mapping({
               공통 구조로 정규화해서 한 과목 결과로 합쳐 분석합니다.
             </p>
             <p className="text-blue-700">
-              매핑이 완료된 파일만 분석에 포함됩니다. 모든 파일을 한꺼번에 매핑할
-              필요 없이, 준비된 파일부터 분석할 수 있어요.
+              컬럼은 엑셀 열 문자(A, B, C...)로 표시되며, 괄호 안에 실제 헤더
+              텍스트가 함께 표시됩니다. 병합 셀이나 빈 셀은 알파벳만 표시됩니다.
             </p>
           </div>
         </CardContent>
@@ -241,6 +254,7 @@ export default function Step3Mapping({
             {config.files.map((file, index) => {
               const unmappedScoreColumns = getUnmappedScoreColumns(file);
               const mapped = isFileMapped(file.mapping);
+              const labels = file.headerLabels ?? {};
               return (
                 <div
                   key={file.id}
@@ -280,21 +294,23 @@ export default function Step3Mapping({
                           {unmappedScoreColumns.length}개
                         </p>
                       ) : null}
-                      {mapped && onAnalyzeSingle && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            onAnalyzeSingle(config.name, file.id)
-                          }
-                          className="text-xs inline-flex items-center gap-1"
-                        >
-                          <PlayCircle className="w-3.5 h-3.5" />
-                          이 파일만 분석
-                        </Button>
-                      )}
                     </div>
                   </div>
+
+                  {/* "이 파일만 분석" button - prominent placement */}
+                  {mapped && onAnalyzeSingle && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        onAnalyzeSingle(config.name, file.id)
+                      }
+                      className="w-full sm:w-auto border-blue-400 text-blue-700 bg-blue-50 hover:bg-blue-100 hover:border-blue-500 font-medium inline-flex items-center justify-center gap-1.5"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      이 파일만 분석
+                    </Button>
+                  )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
@@ -314,9 +330,9 @@ export default function Step3Mapping({
                         className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
                       >
                         <option value="">— 선택해주세요 —</option>
-                        {file.headers.map((header) => (
-                          <option key={header} value={header}>
-                            {header}
+                        {file.headers.map((key) => (
+                          <option key={key} value={key}>
+                            {formatHeader(key, labels)}
                           </option>
                         ))}
                       </select>
@@ -339,9 +355,9 @@ export default function Step3Mapping({
                         className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
                       >
                         <option value="">— 선택해주세요 —</option>
-                        {file.headers.map((header) => (
-                          <option key={header} value={header}>
-                            {header}
+                        {file.headers.map((key) => (
+                          <option key={key} value={key}>
+                            {formatHeader(key, labels)}
                           </option>
                         ))}
                       </select>
@@ -353,15 +369,15 @@ export default function Step3Mapping({
                       1) 성적 컬럼 선택 (복수 가능) *
                     </label>
                     <div className="flex flex-wrap gap-2">
-                      {file.headers.map((header) => {
+                      {file.headers.map((key) => {
                         const selected =
-                          file.mapping.scoreColumns.includes(header);
+                          file.mapping.scoreColumns.includes(key);
                         return (
                           <button
-                            key={header}
+                            key={key}
                             type="button"
                             onClick={() =>
-                              toggleScoreColumn(config.name, file.id, header)
+                              toggleScoreColumn(config.name, file.id, key)
                             }
                             className={`px-3 py-1.5 rounded-full text-xs border transition-colors cursor-pointer ${
                               selected
@@ -369,7 +385,7 @@ export default function Step3Mapping({
                                 : "bg-white text-gray-700 border-gray-300 hover:border-emerald-400"
                             }`}
                           >
-                            {header}
+                            {formatHeader(key, labels)}
                           </button>
                         );
                       })}
@@ -391,7 +407,9 @@ export default function Step3Mapping({
                       {unmappedScoreColumns.length > 0 && (
                         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
                           아직 PO에 연결하지 않은 성적 컬럼:{" "}
-                          {unmappedScoreColumns.join(", ")}
+                          {unmappedScoreColumns
+                            .map((c) => formatHeader(c, labels))
+                            .join(", ")}
                         </div>
                       )}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -401,7 +419,7 @@ export default function Step3Mapping({
                             className="rounded-lg bg-white border border-indigo-100 p-3 space-y-2"
                           >
                             <label className="block text-xs font-medium text-gray-600">
-                              {column}
+                              {formatHeader(column, labels)}
                             </label>
                             <select
                               value={file.mapping.poMappings[column] ?? ""}
@@ -442,20 +460,20 @@ export default function Step3Mapping({
                     <table className="min-w-full text-xs border border-gray-200 bg-white">
                       <thead>
                         <tr className="bg-gray-50">
-                          {file.headers.map((header) => {
+                          {file.headers.map((key) => {
                             const highlighted =
-                              file.mapping.nameColumn === header ||
-                              file.mapping.studentIdColumn === header ||
-                              file.mapping.scoreColumns.includes(header);
+                              file.mapping.nameColumn === key ||
+                              file.mapping.studentIdColumn === key ||
+                              file.mapping.scoreColumns.includes(key);
 
                             return (
                               <th
-                                key={header}
+                                key={key}
                                 className={`px-2 py-1 border-b text-left whitespace-nowrap ${
                                   highlighted ? "bg-blue-50 text-blue-700" : ""
                                 }`}
                               >
-                                {header}
+                                {formatHeader(key, labels)}
                               </th>
                             );
                           })}
@@ -464,12 +482,12 @@ export default function Step3Mapping({
                       <tbody>
                         {file.previewRows.map((row, rowIndex) => (
                           <tr key={`${file.id}-${rowIndex}`}>
-                            {file.headers.map((header) => (
+                            {file.headers.map((key) => (
                               <td
-                                key={header}
+                                key={key}
                                 className="px-2 py-1 border-b whitespace-nowrap"
                               >
-                                {String(row[header] ?? "")}
+                                {String(row[key] ?? "")}
                               </td>
                             ))}
                           </tr>

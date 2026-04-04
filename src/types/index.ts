@@ -15,6 +15,8 @@ export interface UploadedFileConfig {
   file: File;
   fileName: string;
   headers: string[];
+  /** Maps column key (A, B, C...) to the original first-row text */
+  headerLabels: Record<string, string>;
   rows: StudentRow[];
   previewRows: StudentRow[];
   mapping: ColumnMapping;

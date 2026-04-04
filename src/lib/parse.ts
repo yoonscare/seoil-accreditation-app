@@ -4,8 +4,22 @@ import type { StudentRow } from "../types";
 
 export interface ParsedFileData {
   headers: string[];
+  /** Maps column key (A, B, C...) to the original first-row text */
+  headerLabels: Record<string, string>;
   rows: StudentRow[];
   previewRows: StudentRow[];
+}
+
+/** Convert 1-based column index to Excel-style letter: 1→A, 26→Z, 27→AA */
+export function columnIndexToLetter(index: number): string {
+  let result = "";
+  let n = index;
+  while (n > 0) {
+    n--;
+    result = String.fromCharCode(65 + (n % 26)) + result;
+    n = Math.floor(n / 26);
+  }
+  return result;
 }
 
 export function parseFile(file: File): Promise<ParsedFileData> {
@@ -17,37 +31,18 @@ export function parseFile(file: File): Promise<ParsedFileData> {
   );
 }
 
-function normalizeHeaders(headers: string[]): string[] {
-  return headers.map((header) => String(header ?? "").trim());
-}
-
-function normalizeRows(rows: StudentRow[], headers: string[]): StudentRow[] {
-  return rows.map((row) => {
-    const normalizedEntries = headers.map((header) => [header, row[header]] as const);
-    return Object.fromEntries(normalizedEntries);
-  });
-}
-
-function buildParsedFileData(headers: string[], rows: StudentRow[]): ParsedFileData {
-  const normalizedHeaders = normalizeHeaders(headers).filter(Boolean);
-  const normalizedRows = normalizeRows(rows, normalizedHeaders);
-
-  return {
-    headers: normalizedHeaders,
-    rows: normalizedRows,
-    previewRows: normalizedRows.slice(0, 3),
-  };
-}
-
 function parseCsv(file: File): Promise<ParsedFileData> {
   return new Promise((resolve, reject) => {
-    Papa.parse<StudentRow>(file, {
-      header: true,
+    Papa.parse<unknown[]>(file, {
+      header: false,
       skipEmptyLines: true,
       complete(results) {
-        resolve(
-          buildParsedFileData(results.meta.fields ?? [], results.data ?? [])
-        );
+        const rawRows = results.data ?? [];
+        if (rawRows.length === 0) {
+          resolve({ headers: [], headerLabels: {}, rows: [], previewRows: [] });
+          return;
+        }
+        resolve(buildFromRawRows(rawRows));
       },
       error(err) {
         reject(err);
@@ -63,30 +58,17 @@ function parseExcel(file: File): Promise<ParsedFileData> {
       try {
         const workbook = XLSX.read(event.target?.result, { type: "array" });
         const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-        // Use header:1 to get raw arrays, preserving actual cell text as headers
         const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
           header: 1,
           defval: "",
         });
 
         if (rawRows.length === 0) {
-          resolve({ headers: [], rows: [], previewRows: [] });
+          resolve({ headers: [], headerLabels: {}, rows: [], previewRows: [] });
           return;
         }
 
-        const headers = (rawRows[0] as unknown[])
-          .map((v) => String(v ?? "").trim())
-          .filter(Boolean);
-        const dataRows = rawRows.slice(1).map((raw) => {
-          const cells = raw as unknown[];
-          const obj: StudentRow = {};
-          headers.forEach((header, i) => {
-            obj[header] = (cells[i] as string | number | boolean | null | undefined) ?? "";
-          });
-          return obj;
-        });
-
-        resolve(buildParsedFileData(headers, dataRows));
+        resolve(buildFromRawRows(rawRows));
       } catch (error) {
         reject(error);
       }
@@ -94,4 +76,37 @@ function parseExcel(file: File): Promise<ParsedFileData> {
     reader.onerror = reject;
     reader.readAsArrayBuffer(file);
   });
+}
+
+function buildFromRawRows(rawRows: unknown[][]): ParsedFileData {
+  const firstRow = rawRows[0] as unknown[];
+  const totalColumns = firstRow.length;
+
+  // Build headers as Excel column letters (A, B, C...) and label map
+  const headers: string[] = [];
+  const headerLabels: Record<string, string> = {};
+
+  for (let i = 0; i < totalColumns; i++) {
+    const letter = columnIndexToLetter(i + 1);
+    const originalText = String(firstRow[i] ?? "").trim();
+    headers.push(letter);
+    headerLabels[letter] = originalText;
+  }
+
+  // Build data rows keyed by column letter
+  const dataRows = rawRows.slice(1).map((raw) => {
+    const cells = raw as unknown[];
+    const obj: StudentRow = {};
+    headers.forEach((letter, i) => {
+      obj[letter] = (cells[i] as string | number | boolean | null | undefined) ?? "";
+    });
+    return obj;
+  });
+
+  return {
+    headers,
+    headerLabels,
+    rows: dataRows,
+    previewRows: dataRows.slice(0, 3),
+  };
 }
