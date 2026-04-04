@@ -6,8 +6,7 @@ import type {
   UploadedFileConfig,
 } from "../types";
 
-const HIGH_THRESHOLD = 85;
-const MID_THRESHOLD = 60;
+const DEFAULT_MAX_SCORE = 100;
 const ACHIEVEMENT_THRESHOLD = 80;
 
 function toNumber(value: unknown): number | null {
@@ -39,16 +38,17 @@ function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function scoreLabel(score: number): string {
-  if (score >= HIGH_THRESHOLD) return "상";
-  if (score >= MID_THRESHOLD) return "중";
+function scoreLabel(score: number, maxScore = DEFAULT_MAX_SCORE): string {
+  if (score >= maxScore * 0.85) return "상";
+  if (score >= maxScore * 0.60) return "중";
   return "하";
 }
 
-function buildStat(column: string, values: number[]) {
+function buildStat(column: string, values: number[], maxScore = DEFAULT_MAX_SCORE) {
   if (values.length === 0) {
     return {
       column,
+      maxScore,
       mean: 0,
       median: 0,
       std: 0,
@@ -63,20 +63,24 @@ function buildStat(column: string, values: number[]) {
     };
   }
 
+  const highThreshold = maxScore * 0.85;
+  const midThreshold = maxScore * 0.60;
+
   const meanValue = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const highRate = round((values.filter((value) => value >= HIGH_THRESHOLD).length / values.length) * 100);
+  const highRate = round((values.filter((value) => value >= highThreshold).length / values.length) * 100);
   const midRate = round(
-    (values.filter((value) => value >= MID_THRESHOLD && value < HIGH_THRESHOLD).length /
+    (values.filter((value) => value >= midThreshold && value < highThreshold).length /
       values.length) *
       100
   );
-  const lowRate = round((values.filter((value) => value < MID_THRESHOLD).length / values.length) * 100);
+  const lowRate = round((values.filter((value) => value < midThreshold).length / values.length) * 100);
   const achievementRate = round(
-    (values.filter((value) => value >= MID_THRESHOLD).length / values.length) * 100
+    (values.filter((value) => value >= midThreshold).length / values.length) * 100
   );
 
   return {
     column,
+    maxScore,
     mean: round(meanValue),
     median: round(median(values)),
     std: round(std(values, meanValue)),
@@ -97,6 +101,7 @@ export function createEmptyMapping(): ColumnMapping {
     studentIdColumn: "",
     scoreColumns: [],
     poMappings: {},
+    maxScores: {},
   };
 }
 
@@ -123,26 +128,34 @@ export function normalizeMappedFile(file: UploadedFileConfig): NormalizedRow[] {
 export function mergeNormalizedRows(files: UploadedFileConfig[]): {
   rows: NormalizedRow[];
   scoreColumns: string[];
+  maxScores: Record<string, number>;
 } {
   const rows = files.flatMap((file) => normalizeMappedFile(file));
   const scoreColumns = Array.from(
     new Set(files.flatMap((file) => file.mapping.scoreColumns))
   );
+  const maxScores: Record<string, number> = {};
+  files.forEach((file) => {
+    Object.entries(file.mapping.maxScores ?? {}).forEach(([col, score]) => {
+      if (!(col in maxScores)) maxScores[col] = score;
+    });
+  });
 
-  return { rows, scoreColumns };
+  return { rows, scoreColumns, maxScores };
 }
 
 export function analyzeSubject(
   subjectName: string,
   rows: NormalizedRow[],
-  scoreColumns: string[]
+  scoreColumns: string[],
+  maxScores: Record<string, number> = {}
 ): AnalysisResult {
   const stats = scoreColumns.map((column) => {
     const values = rows
       .map((row) => row.scores[column])
       .filter((value): value is number => value !== null && value !== undefined);
-
-    return buildStat(column, values);
+    const maxScore = maxScores[column] ?? DEFAULT_MAX_SCORE;
+    return buildStat(column, values, maxScore);
   });
 
   const primaryColumn = scoreColumns[0];
@@ -170,18 +183,21 @@ export function analyzeSubject(
     count: primaryValues.filter((value) => value >= range.min && value <= range.max).length,
   }));
 
+  const primaryMaxScore = maxScores[primaryColumn] ?? DEFAULT_MAX_SCORE;
+  const primaryMidThreshold = primaryMaxScore * 0.60;
+
   const underperformingStudents = primaryColumn
     ? rows
         .flatMap((row) => {
           const score = row.scores[primaryColumn];
-          if (score === null || score === undefined || score >= MID_THRESHOLD) return [];
+          if (score === null || score === undefined || score >= primaryMidThreshold) return [];
           return [
             {
               name: row.name || "(이름 없음)",
               studentId: row.studentId || "",
               classSection: row.classSection || "미지정",
               score,
-              scoreLabel: scoreLabel(score),
+              scoreLabel: scoreLabel(score, primaryMaxScore),
               fileName: row.fileName,
             },
           ];
@@ -206,9 +222,9 @@ export function analyzeSubject(
     studentCount: values.length,
     mean: round(values.reduce((sum, value) => sum + value, 0) / values.length),
     achievementRate: round(
-      (values.filter((value) => value >= MID_THRESHOLD).length / values.length) * 100
+      (values.filter((value) => value >= primaryMidThreshold).length / values.length) * 100
     ),
-    below60Count: values.filter((value) => value < MID_THRESHOLD).length,
+    below60Count: values.filter((value) => value < primaryMidThreshold).length,
   }));
 
   const poSourceMap = new Map<string, string[]>();
@@ -234,7 +250,10 @@ export function analyzeSubject(
         })
         .filter((value): value is number => value !== null);
 
-      const stat = buildStat(poCode, values);
+      const poMaxScore =
+        linkedColumns.reduce((sum, col) => sum + (maxScores[col] ?? DEFAULT_MAX_SCORE), 0) /
+        linkedColumns.length;
+      const stat = buildStat(poCode, values, poMaxScore);
       return {
         poCode,
         linkedColumns,
@@ -253,16 +272,17 @@ export function analyzeSubject(
     (left, right) => left.achievementRate - right.achievementRate
   )[0];
 
+  const midThresholdLabel = round(primaryMidThreshold);
   const reportDraft = primaryStat
     ? [
         `1. 성적분석 결과`,
-        `${subjectName} 교과목의 ${primaryColumn} 기준 성적을 분석한 결과, 총 ${rows.length}명의 학생이 참여하였다. 전체 평균은 ${primaryStat.mean}점, 중앙값은 ${primaryStat.median}점, 표준편차는 ${primaryStat.std}로 확인되었다.`,
-        `성취수준 분포는 상 ${primaryStat.highRate}%, 중 ${primaryStat.midRate}%, 하 ${primaryStat.lowRate}%였으며, 중 이상 비율(달성률)은 ${primaryStat.achievementRate}%로 ${primaryStat.achievementMet ? "교과목 달성 기준(80%)을 충족하였다" : "교과목 달성 기준(80%)에 미달하였다"}.`,
+        `${subjectName} 교과목의 ${primaryColumn} 기준(만점 ${primaryMaxScore}점) 성적을 분석한 결과, 총 ${rows.length}명의 학생이 참여하였다. 전체 평균은 ${primaryStat.mean}점, 중앙값은 ${primaryStat.median}점, 표준편차는 ${primaryStat.std}로 확인되었다.`,
+        `성취수준 분포는 상(${round(primaryMaxScore * 0.85)}점 이상) ${primaryStat.highRate}%, 중(${midThresholdLabel}점 이상) ${primaryStat.midRate}%, 하(${midThresholdLabel}점 미만) ${primaryStat.lowRate}%였으며, 중 이상 비율(달성률)은 ${primaryStat.achievementRate}%로 ${primaryStat.achievementMet ? "교과목 달성 기준(80%)을 충족하였다" : "교과목 달성 기준(80%)에 미달하였다"}.`,
         "",
         `2. 미달성자 현황 및 지도 계획`,
         underperformingStudents.length > 0
-          ? `60점 미만의 미달성 학생은 총 ${underperformingStudents.length}명으로 확인되었다. 해당 학생에 대해서는 성취수준 미달 영역을 중심으로 개별 상담, 보충학습 자료 제공, 재지도 및 학습 점검을 실시할 필요가 있다.`
-          : `60점 미만의 미달성 학생은 확인되지 않았으며, 전체 학생이 최소 성취수준 이상을 달성한 것으로 나타났다.`,
+          ? `${midThresholdLabel}점 미만의 미달성 학생은 총 ${underperformingStudents.length}명으로 확인되었다. 해당 학생에 대해서는 성취수준 미달 영역을 중심으로 개별 상담, 보충학습 자료 제공, 재지도 및 학습 점검을 실시할 필요가 있다.`
+          : `${midThresholdLabel}점 미만의 미달성 학생은 확인되지 않았으며, 전체 학생이 최소 성취수준 이상을 달성한 것으로 나타났다.`,
         weakestSection
           ? `분반별 분석에서는 ${weakestSection.section} 분반의 달성률이 ${weakestSection.achievementRate}%로 가장 낮게 확인되어, 해당 분반을 우선적인 개선 및 지원 대상으로 검토할 수 있다.`
           : `분반 정보가 충분하지 않아 분반별 차이는 별도로 분석하지 않았다.`,

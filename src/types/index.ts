@@ -7,6 +7,7 @@ export interface ColumnMapping {
   studentIdColumn: string;
   scoreColumns: string[];
   poMappings: Record<string, string>;
+  maxScores: Record<string, number>;
 }
 
 export interface UploadedFileConfig {
@@ -41,6 +42,7 @@ export interface NormalizedRow {
 
 export interface AnalysisStat {
   column: string;
+  maxScore: number;
   mean: number;
   median: number;
   std: number;

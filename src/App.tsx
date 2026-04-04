@@ -30,7 +30,7 @@ export default function App() {
         const mappedFiles = config.files.filter(isMapped);
         if (mappedFiles.length === 0) return null;
         const merged = mergeNormalizedRows(mappedFiles);
-        return analyzeSubject(config.name, merged.rows, merged.scoreColumns);
+        return analyzeSubject(config.name, merged.rows, merged.scoreColumns, merged.maxScores);
       })
       .filter((r): r is AnalysisResult => r !== null);
 
@@ -44,7 +44,7 @@ export default function App() {
     if (!config || !file || !isMapped(file)) return;
 
     const merged = mergeNormalizedRows([file]);
-    const result = analyzeSubject(config.name, merged.rows, merged.scoreColumns);
+    const result = analyzeSubject(config.name, merged.rows, merged.scoreColumns, merged.maxScores);
     setResults([result]);
     setStep(4);
   };

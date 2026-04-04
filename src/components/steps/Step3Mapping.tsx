@@ -182,6 +182,37 @@ export default function Step3Mapping({
     );
   };
 
+  const updateMaxScore = (
+    subjectName: string,
+    fileId: string,
+    column: string,
+    maxScore: number
+  ) => {
+    onUpdate(
+      configs.map((config) =>
+        config.name !== subjectName
+          ? config
+          : {
+              ...config,
+              files: config.files.map((file) =>
+                file.id !== fileId
+                  ? file
+                  : {
+                      ...file,
+                      mapping: {
+                        ...file.mapping,
+                        maxScores: {
+                          ...file.mapping.maxScores,
+                          [column]: maxScore,
+                        },
+                      },
+                    }
+              ),
+            }
+      )
+    );
+  };
+
   const updatePoMapping = (
     subjectName: string,
     fileId: string,
@@ -237,6 +268,7 @@ export default function Step3Mapping({
                     studentIdColumn: firstMapping.studentIdColumn,
                     scoreColumns: [...firstMapping.scoreColumns],
                     poMappings: { ...firstMapping.poMappings },
+                    maxScores: { ...firstMapping.maxScores },
                   },
                 };
               }),
@@ -351,12 +383,12 @@ export default function Step3Mapping({
           <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-4 space-y-3">
             <div>
               <p className="text-sm font-medium text-indigo-900">
-                2) PO 매핑 (선택)
+                2) 만점 설정 &amp; PO 매핑 (선택)
               </p>
               <p className="text-xs text-indigo-700 mt-1">
-                선택한 성적 컬럼을 서일대 간호학과 PO1~PO7에 연결하면 PO별
-                달성도 분석을 함께 볼 수 있어요. 컬럼 이름에 PO가 포함되면 자동
-                인식됩니다.
+                각 성적 컬럼의 만점을 입력하세요 (기본값: 100).
+                만점 기준으로 상(85% 이상) / 중(60% 이상) / 하(60% 미만)를 판정합니다.
+                PO1~PO7에 연결하면 PO별 달성도 분석도 함께 볼 수 있어요.
               </p>
             </div>
             {unmappedScoreColumns.length > 0 && (
@@ -368,35 +400,61 @@ export default function Step3Mapping({
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {file.mapping.scoreColumns.map((column) => (
-                <div
-                  key={`${file.id}-${column}`}
-                  className="rounded-lg bg-white border border-indigo-100 p-3 space-y-2"
-                >
-                  <label className="block text-xs font-medium text-gray-600">
-                    {formatHeader(column, labels)}
-                  </label>
-                  <select
-                    value={file.mapping.poMappings[column] ?? ""}
-                    onChange={(e) =>
-                      updatePoMapping(
-                        config.name,
-                        file.id,
-                        column,
-                        e.target.value
-                      )
-                    }
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
+              {file.mapping.scoreColumns.map((column) => {
+                const currentMax = file.mapping.maxScores?.[column] ?? 100;
+                return (
+                  <div
+                    key={`${file.id}-${column}`}
+                    className="rounded-lg bg-white border border-indigo-100 p-3 space-y-2"
                   >
-                    <option value="">— PO 연결 안함 —</option>
-                    {SEOIL_PO_CODES.map((poCode) => (
-                      <option key={poCode} value={poCode}>
-                        {poCode}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
+                    <label className="block text-xs font-medium text-gray-600">
+                      {formatHeader(column, labels)}
+                    </label>
+                    <div className="flex gap-2">
+                      <div className="flex-1">
+                        <select
+                          value={file.mapping.poMappings[column] ?? ""}
+                          onChange={(e) =>
+                            updatePoMapping(
+                              config.name,
+                              file.id,
+                              column,
+                              e.target.value
+                            )
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white"
+                        >
+                          <option value="">— PO 연결 안함 —</option>
+                          {SEOIL_PO_CODES.map((poCode) => (
+                            <option key={poCode} value={poCode}>
+                              {poCode}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="w-24">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] text-gray-500 whitespace-nowrap">만점</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={currentMax}
+                            onChange={(e) =>
+                              updateMaxScore(
+                                config.name,
+                                file.id,
+                                column,
+                                Math.max(1, Number(e.target.value) || 100)
+                              )
+                            }
+                            className="w-full px-2 py-2 border border-gray-300 rounded-md text-sm bg-white text-center"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
