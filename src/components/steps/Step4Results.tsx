@@ -27,7 +27,8 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
   const [evalFile, setEvalFile] = useState<File | null>(null);
   const [enhancedReport, setEnhancedReport] = useState("");
   const [reportCopied, setReportCopied] = useState(false);
-  const [evalScores, setEvalScores] = useState<number[]>(Array(10).fill(0));
+  // Per-section eval scores: sectionName -> number[10]
+  const [evalScoreMap, setEvalScoreMap] = useState<Record<string, number[]>>({});
   const [claudePromptCopied, setClaudePromptCopied] = useState(false);
   const syllabusRef = useRef<HTMLInputElement>(null);
   const evalRef = useRef<HTMLInputElement>(null);
@@ -37,6 +38,38 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
     () => result?.underperformingStudents.slice(0, 10) ?? [],
     [result]
   );
+
+  // Section names from uploaded files
+  const sectionNames = useMemo(() => result?.sectionNames ?? [], [result]);
+
+  // Display labels: extract A반/B반/C반 pattern from file names, else 파일1/파일2
+  const sectionLabels = useMemo(() => {
+    const sectionPattern = /([A-Za-z가-힣]*반)/;
+    return sectionNames.map((name, idx) => {
+      const match = name.match(sectionPattern);
+      if (match) return match[1];
+      // Single-letter class like "A", "B" in file name
+      const letterMatch = name.match(/[^a-zA-Z]([A-Z])[^a-zA-Z]/i) ?? name.match(/^([A-Z])$/i);
+      if (letterMatch) return `${letterMatch[1]}반`;
+      return sectionNames.length === 1 ? "전체" : `파일${idx + 1}`;
+    });
+  }, [sectionNames]);
+
+  // Initialize evalScoreMap for new sections
+  React.useEffect(() => {
+    if (sectionNames.length === 0) return;
+    setEvalScoreMap((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const name of sectionNames) {
+        if (!next[name]) {
+          next[name] = Array(10).fill(0);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [sectionNames]);
 
   const exportCsv = () => {
     const lines: string[] = [];
@@ -206,11 +239,6 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
     "나는 이 수업을 만족하여 다른 학생들에게 추천하고 싶다",
   ];
 
-  const evalFilledCount = evalScores.filter((s) => s > 0).length;
-  const evalAvg = evalFilledCount > 0
-    ? evalScores.filter((s) => s > 0).reduce((a, b) => a + b, 0) / evalFilledCount
-    : 0;
-  const evalAvg100 = evalFilledCount > 0 ? ((evalAvg - 6) / 4) * 100 : 0;
   const getEvalGrade = (score100: number) => {
     if (score100 >= 95) return { grade: "1등급", color: "text-blue-700 bg-blue-50" };
     if (score100 >= 90) return { grade: "2등급", color: "text-emerald-700 bg-emerald-50" };
@@ -218,15 +246,48 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
     if (score100 > 79) return { grade: "4등급", color: "text-orange-700 bg-orange-50" };
     return { grade: "5등급", color: "text-rose-700 bg-rose-50" };
   };
-  const evalGradeInfo = getEvalGrade(evalAvg100);
 
-  const handleEvalScoreChange = (index: number, value: string) => {
+  // Per-section stats
+  const sectionEvalStats = useMemo(() => {
+    return sectionNames.map((name) => {
+      const scores = evalScoreMap[name] ?? Array(10).fill(0);
+      const filled = scores.filter((s) => s > 0);
+      const filledCount = filled.length;
+      const avg = filledCount > 0 ? filled.reduce((a, b) => a + b, 0) / filledCount : 0;
+      const avg100 = filledCount > 0 ? ((avg - 6) / 4) * 100 : 0;
+      return { name, scores, filledCount, avg, avg100 };
+    });
+  }, [sectionNames, evalScoreMap]);
+
+  // Overall stats across all sections
+  const evalOverall = useMemo(() => {
+    const allFilled: number[] = [];
+    for (const stat of sectionEvalStats) {
+      allFilled.push(...stat.scores.filter((s) => s > 0));
+    }
+    const filledCount = allFilled.length;
+    const avg = filledCount > 0 ? allFilled.reduce((a, b) => a + b, 0) / filledCount : 0;
+    const avg100 = filledCount > 0 ? ((avg - 6) / 4) * 100 : 0;
+    return { filledCount, avg, avg100 };
+  }, [sectionEvalStats]);
+
+  // Per-question average across all sections
+  const questionAvgs = useMemo(() => {
+    return Array.from({ length: 10 }, (_, qi) => {
+      const vals = sectionEvalStats.map((s) => s.scores[qi]).filter((v) => v > 0);
+      return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+    });
+  }, [sectionEvalStats]);
+
+  const evalGradeInfo = getEvalGrade(evalOverall.avg100);
+
+  const handleEvalScoreChange = (sectionName: string, index: number, value: string) => {
     const num = Number(value);
     if (value === "" || (num >= 0 && num <= 10)) {
-      setEvalScores((prev) => {
-        const next = [...prev];
-        next[index] = value === "" ? 0 : Math.min(10, Math.max(0, num));
-        return next;
+      setEvalScoreMap((prev) => {
+        const sectionScores = [...(prev[sectionName] ?? Array(10).fill(0))];
+        sectionScores[index] = value === "" ? 0 : Math.min(10, Math.max(0, num));
+        return { ...prev, [sectionName]: sectionScores };
       });
     }
   };
@@ -276,26 +337,45 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
     lines.push("");
 
     const evalNum = result.poSummaries.length > 0 ? 5 : 4;
-    if (evalFilledCount > 0) {
-      lines.push(`## ${evalNum}. 기말 강의평가 결과 (6~10점 척도)`);
-      EVAL_QUESTIONS.forEach((q, i) => {
-        if (evalScores[i] > 0) {
-          const isLow = evalScores[i] < evalAvg;
-          lines.push(`- ${i + 1}. ${q}: ${evalScores[i]}점${isLow ? " ⚠️(평균 이하)" : ""}`);
-        }
-      });
-      lines.push(`- 전체 평균: ${evalAvg.toFixed(2)}점 (100점 환산: ${evalAvg100.toFixed(1)}점, ${evalGradeInfo.grade})`);
+    if (evalOverall.filledCount > 0) {
+      lines.push(`## ${evalNum}. 기말 강의평가 결과 (6~10점 척도, 분반별)`);
+      if (sectionNames.length > 1) {
+        // Header row
+        lines.push(`| 문항 | ${sectionLabels.join(" | ")} | 전체평균 |`);
+        lines.push(`|------|${sectionLabels.map(() => "------").join("|")}|---------|`);
+        EVAL_QUESTIONS.forEach((q, i) => {
+          const sectionVals = sectionEvalStats.map((s) => s.scores[i] > 0 ? `${s.scores[i]}점` : "-");
+          const avg = questionAvgs[i] > 0 ? `${questionAvgs[i].toFixed(1)}점` : "-";
+          const isLow = questionAvgs[i] > 0 && questionAvgs[i] < evalOverall.avg;
+          lines.push(`| ${i + 1}. ${q} | ${sectionVals.join(" | ")} | ${avg}${isLow ? " ⚠️" : ""} |`);
+        });
+        // Summary rows
+        const sectionAvgRow = sectionEvalStats.map((s) => s.filledCount > 0 ? `${s.avg100.toFixed(1)}점` : "-");
+        lines.push(`| **전체평균(100점환산)** | ${sectionAvgRow.join(" | ")} | **${evalOverall.avg100.toFixed(1)}점** |`);
+        const sectionGrades = sectionEvalStats.map((s) => s.filledCount > 0 ? getEvalGrade(s.avg100).grade : "-");
+        lines.push(`| **등급** | ${sectionGrades.join(" | ")} | **${evalGradeInfo.grade}** |`);
+      } else {
+        // Single section - simple list
+        const stat = sectionEvalStats[0];
+        EVAL_QUESTIONS.forEach((q, i) => {
+          if (stat && stat.scores[i] > 0) {
+            const isLow = stat.scores[i] < evalOverall.avg;
+            lines.push(`- ${i + 1}. ${q}: ${stat.scores[i]}점${isLow ? " ⚠️(평균 이하)" : ""}`);
+          }
+        });
+        lines.push(`- 전체 평균: ${evalOverall.avg.toFixed(2)}점 (100점 환산: ${evalOverall.avg100.toFixed(1)}점, ${evalGradeInfo.grade})`);
+      }
       lines.push("");
     }
 
-    lines.push(`## ${evalFilledCount > 0 ? evalNum + 1 : evalNum}. 작성 요구사항`);
+    lines.push(`## ${evalOverall.filledCount > 0 ? evalNum + 1 : evalNum}. 작성 요구사항`);
     lines.push("1. 위 데이터를 기반으로 강의개선보고서 본문을 작성해주세요");
     lines.push("2. 다음 섹션을 포함해주세요:");
     lines.push("   - 교과목 개요");
     lines.push("   - 성적분석 결과 요약");
     lines.push("   - 프로그램학습성과(PO) 달성도 분석");
     lines.push("   - 미달성자 현황 및 지도 계획");
-    if (evalFilledCount > 0) {
+    if (evalOverall.filledCount > 0) {
       lines.push("   - 강의평가 결과 분석 (낮은 문항 원인 분석 및 개선안 포함)");
     }
     lines.push("   - 차년도 강의개선 계획 (구체적 실행방안 포함)");
@@ -663,56 +743,118 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
             </div>
           </div>
 
-          {/* 기말 강의평가 10문항 입력 */}
+          {/* 기말 강의평가 10문항 - 분반별 입력 */}
           <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
             <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-indigo-600" />
               기말 강의평가 점수 입력
-              <span className="text-xs font-normal text-gray-400">(6~10점 척도)</span>
+              <span className="text-xs font-normal text-gray-400">(6~10점 척도, 분반별)</span>
             </h3>
-            <div className="space-y-2">
-              {EVAL_QUESTIONS.map((q, i) => {
-                const isLow = evalScores[i] > 0 && evalFilledCount > 1 && evalScores[i] < evalAvg;
-                return (
-                  <div
-                    key={i}
-                    className={`flex items-start gap-3 rounded-md px-3 py-2 transition-colors ${isLow ? "bg-rose-50 border border-rose-200" : "hover:bg-gray-50"}`}
-                  >
-                    <span className="text-xs text-gray-400 mt-1 w-5 shrink-0 text-right">{i + 1}.</span>
-                    <span className={`text-sm flex-1 ${isLow ? "text-rose-700 font-medium" : "text-gray-700"}`}>
-                      {q}
-                      {isLow && <span className="ml-1 text-[10px] text-rose-500">(평균 이하)</span>}
-                    </span>
-                    <input
-                      type="number"
-                      min={6}
-                      max={10}
-                      step={0.1}
-                      value={evalScores[i] || ""}
-                      onChange={(e) => handleEvalScoreChange(i, e.target.value)}
-                      placeholder="0"
-                      className={`w-16 text-center text-sm border rounded-md py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300 ${isLow ? "border-rose-300 bg-rose-50" : "border-gray-300"}`}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-            {evalFilledCount > 0 && (
-              <div className="flex items-center gap-4 pt-2 border-t border-gray-100">
-                <div className="text-sm text-gray-600">
-                  평균: <span className="font-bold text-gray-900">{evalAvg.toFixed(2)}점</span>
-                </div>
-                <div className="text-sm text-gray-600">
-                  100점 환산: <span className="font-bold text-gray-900">{evalAvg100.toFixed(1)}점</span>
-                </div>
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded ${evalGradeInfo.color}`}>
-                  {evalGradeInfo.grade}
-                </span>
-                <span className="text-[10px] text-gray-400 ml-auto">
-                  1등급(95~100) 2등급(90~95) 3등급(85~90) 4등급(79초과~85) 5등급(79이하)
-                </span>
+            {sectionNames.length === 0 ? (
+              <p className="text-sm text-gray-500">업로드된 파일이 없어 분반 정보를 확인할 수 없습니다.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead>
+                    <tr className="bg-gray-50">
+                      <th className="px-3 py-2 text-left font-medium text-gray-600 min-w-[260px]">문항</th>
+                      {sectionLabels.map((label, si) => (
+                        <th key={sectionNames[si]} className="px-2 py-2 text-center font-medium text-gray-600 min-w-[72px]">
+                          {label}
+                        </th>
+                      ))}
+                      {sectionNames.length > 1 && (
+                        <th className="px-2 py-2 text-center font-medium text-indigo-700 min-w-[72px]">전체평균</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {EVAL_QUESTIONS.map((q, qi) => {
+                      const qAvg = questionAvgs[qi];
+                      return (
+                        <tr key={qi} className="border-t border-gray-100">
+                          <td className="px-3 py-2 text-sm text-gray-700">
+                            <span className="text-xs text-gray-400 mr-1">{qi + 1}.</span>
+                            {q}
+                          </td>
+                          {sectionNames.map((name, si) => {
+                            const scores = evalScoreMap[name] ?? Array(10).fill(0);
+                            const val = scores[qi];
+                            const isLow = val > 0 && qAvg > 0 && sectionNames.length > 1 && val < qAvg;
+                            return (
+                              <td key={name} className={`px-1 py-1 text-center ${isLow ? "bg-rose-50" : ""}`}>
+                                <input
+                                  type="number"
+                                  min={6}
+                                  max={10}
+                                  step={0.1}
+                                  value={val || ""}
+                                  onChange={(e) => handleEvalScoreChange(name, qi, e.target.value)}
+                                  placeholder="0"
+                                  className={`w-16 text-center text-sm border rounded-md py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300 ${isLow ? "border-rose-300 bg-rose-50" : "border-gray-300"}`}
+                                />
+                              </td>
+                            );
+                          })}
+                          {sectionNames.length > 1 && (
+                            <td className="px-2 py-2 text-center font-medium text-indigo-700">
+                              {qAvg > 0 ? qAvg.toFixed(1) : "-"}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                    {/* 전체평균 (100점 환산) row */}
+                    <tr className="border-t-2 border-gray-300 bg-gray-50 font-semibold">
+                      <td className="px-3 py-2 text-sm text-gray-800">전체평균 (100점 환산)</td>
+                      {sectionEvalStats.map((stat) => (
+                        <td key={stat.name} className="px-2 py-2 text-center">
+                          {stat.filledCount > 0 ? stat.avg100.toFixed(1) : "-"}
+                        </td>
+                      ))}
+                      {sectionNames.length > 1 && (
+                        <td className="px-2 py-2 text-center text-indigo-700">
+                          {evalOverall.filledCount > 0 ? evalOverall.avg100.toFixed(1) : "-"}
+                        </td>
+                      )}
+                    </tr>
+                    {/* 등급 row */}
+                    <tr className="border-t border-gray-200 bg-gray-50">
+                      <td className="px-3 py-2 text-sm font-semibold text-gray-800">등급</td>
+                      {sectionEvalStats.map((stat) => {
+                        const grade = stat.filledCount > 0 ? getEvalGrade(stat.avg100) : null;
+                        return (
+                          <td key={stat.name} className="px-2 py-2 text-center">
+                            {grade ? (
+                              <span className={`text-xs font-semibold px-2 py-0.5 rounded ${grade.color}`}>
+                                {grade.grade}
+                              </span>
+                            ) : "-"}
+                          </td>
+                        );
+                      })}
+                      {sectionNames.length > 1 && (
+                        <td className="px-2 py-2 text-center">
+                          {evalOverall.filledCount > 0 ? (
+                            <span className={`text-xs font-semibold px-2 py-0.5 rounded ${evalGradeInfo.color}`}>
+                              {evalGradeInfo.grade}
+                            </span>
+                          ) : "-"}
+                        </td>
+                      )}
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             )}
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[10px] text-gray-400">
+                1등급(95~100) 2등급(90~95) 3등급(85~90) 4등급(79초과~85) 5등급(79이하)
+              </span>
+              {sectionNames.length > 1 && (
+                <span className="text-[10px] text-rose-400">분반 평균 이하 셀은 연한 빨간 배경으로 표시</span>
+              )}
+            </div>
           </div>
 
           <Button

@@ -334,6 +334,10 @@ export function analyzeSubject(
       ].join("\n")
     : "";
 
+  const sectionNames = Array.from(
+    new Set(rows.map((r) => r.classSection || "미지정"))
+  );
+
   return {
     subjectName,
     totalStudents: rows.length,
@@ -344,6 +348,7 @@ export function analyzeSubject(
     sectionSummaries,
     poSummaries,
     reportDraft,
+    sectionNames,
   };
 }
 

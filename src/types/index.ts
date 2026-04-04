@@ -98,6 +98,8 @@ export interface AnalysisResult {
   sectionSummaries: SectionSummary[];
   poSummaries: POSummary[];
   reportDraft: string;
+  /** Unique file names (sans extension) used as section identifiers */
+  sectionNames: string[];
 }
 
 export type Step = 1 | 2 | 3 | 4;
