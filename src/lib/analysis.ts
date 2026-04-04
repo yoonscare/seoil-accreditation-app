@@ -154,7 +154,11 @@ export function analyzeSubject(
     const values = rows
       .map((row) => row.scores[column])
       .filter((value): value is number => value !== null && value !== undefined);
-    const maxScore = maxScores[column] ?? DEFAULT_MAX_SCORE;
+    let maxScore = maxScores[column] ?? DEFAULT_MAX_SCORE;
+    if (maxScore === DEFAULT_MAX_SCORE && values.length > 0) {
+      const dataMax = Math.max(...values);
+      if (dataMax > 0) maxScore = dataMax;
+    }
     return buildStat(column, values, maxScore);
   });
 
@@ -250,13 +254,26 @@ export function analyzeSubject(
         })
         .filter((value): value is number => value !== null);
 
+      const resolvedMaxScores = linkedColumns.map((col) => {
+        let ms = maxScores[col] ?? DEFAULT_MAX_SCORE;
+        if (ms === DEFAULT_MAX_SCORE) {
+          const colValues = rows
+            .map((row) => row.scores[col])
+            .filter((v): v is number => v !== null && v !== undefined);
+          if (colValues.length > 0) {
+            const dataMax = Math.max(...colValues);
+            if (dataMax > 0) ms = dataMax;
+          }
+        }
+        return ms;
+      });
       const poMaxScore =
-        linkedColumns.reduce((sum, col) => sum + (maxScores[col] ?? DEFAULT_MAX_SCORE), 0) /
-        linkedColumns.length;
+        resolvedMaxScores.reduce((sum, ms) => sum + ms, 0) / resolvedMaxScores.length;
       const stat = buildStat(poCode, values, poMaxScore);
       return {
         poCode,
         linkedColumns,
+        maxScore: round(poMaxScore),
         studentCount: values.length,
         mean: stat.mean,
         highRate: stat.highRate,

@@ -76,6 +76,7 @@ export interface SectionSummary {
 export interface POSummary {
   poCode: string;
   linkedColumns: string[];
+  maxScore: number;
   studentCount: number;
   mean: number;
   highRate: number;

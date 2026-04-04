@@ -323,6 +323,7 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
                   <tr className="bg-gray-50">
                     <th className="px-4 py-2 text-left font-medium text-gray-600">PO</th>
                     <th className="px-4 py-2 text-left font-medium text-gray-600">연결 컬럼</th>
+                    <th className="px-4 py-2 text-right font-medium text-gray-600">만점</th>
                     <th className="px-4 py-2 text-right font-medium text-gray-600">학생 수</th>
                     <th className="px-4 py-2 text-right font-medium text-gray-600">평균</th>
                     <th className="px-4 py-2 text-right font-medium text-gray-600">상</th>
@@ -337,6 +338,7 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
                     <tr key={po.poCode} className="border-t border-gray-100">
                       <td className="px-4 py-2 font-semibold text-indigo-700">{po.poCode}</td>
                       <td className="px-4 py-2 text-xs text-gray-500">{po.linkedColumns.join(", ")}</td>
+                      <td className="px-4 py-2 text-right text-gray-500">{po.maxScore}</td>
                       <td className="px-4 py-2 text-right">{po.studentCount}명</td>
                       <td className="px-4 py-2 text-right">{po.mean}</td>
                       <td className="px-4 py-2 text-right">{po.highRate}%</td>
