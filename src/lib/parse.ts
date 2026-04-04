@@ -161,7 +161,11 @@ function buildFromRawRows(rawRows: unknown[][]): ParsedFileData {
     .filter((raw) => {
       const cells = raw as unknown[];
       const firstCell = String(cells[firstColIndex] ?? "").trim();
-      return firstCell !== "" && !Number.isNaN(Number(firstCell)) && !/합계|소계|총/.test(firstCell);
+      // 빈 행, 합계/소계 행만 제외. 순번이 숫자면 무조건 포함.
+      if (firstCell === "") return false;
+      if (/합계|소계|총계/.test(firstCell)) return false;
+      // 순번이 숫자면 포함 (점수가 0이어도 수강생)
+      return !Number.isNaN(Number(firstCell));
     })
     .map((raw) => {
       const cells = raw as unknown[];
