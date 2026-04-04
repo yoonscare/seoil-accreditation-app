@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { Card, CardHeader, CardTitle, CardContent } from "../ui/card";
-import { AlertTriangle, BarChart3, Download, TrendingUp, Users, Award, FileText, Copy, Check, Upload, FileUp } from "lucide-react";
+import { AlertTriangle, BarChart3, Download, TrendingUp, Users, Award, FileText, Copy, Check, Upload, FileUp, Sparkles, ClipboardCopy } from "lucide-react";
 import {
   BarChart,
   Bar,
@@ -27,6 +27,8 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
   const [evalFile, setEvalFile] = useState<File | null>(null);
   const [enhancedReport, setEnhancedReport] = useState("");
   const [reportCopied, setReportCopied] = useState(false);
+  const [evalScores, setEvalScores] = useState<number[]>(Array(10).fill(0));
+  const [claudePromptCopied, setClaudePromptCopied] = useState(false);
   const syllabusRef = useRef<HTMLInputElement>(null);
   const evalRef = useRef<HTMLInputElement>(null);
   const result = results[activeTab];
@@ -189,6 +191,125 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
     a.download = `${result.subjectName}_강의개선보고서.txt`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const EVAL_QUESTIONS = [
+    "교수는 수업에 열의를 갖고 수업을 진행하였다",
+    "교수는 강의계획서에 의거하여 수업을 진행하였다",
+    "교수는 수업에서 학생들의 이해 정도를 고려하며 활발히 소통하였다",
+    "제시된 수업 자료(강의자료 등)는 수업 내용을 이해하는 데 도움을 주었다",
+    "수업은 결강이나 시간 단축 없이 진행되었고, 휴강 시 보강이 시행되었다",
+    "학습 내용과 관련한 적절한 내용의 과제가 부여되었다",
+    "시험의 방식과 채점 기준은 적절하고 명확하게 이루어졌다",
+    "이 수업을 통해 기대했던 목표(전공 및 교양 지식 습득 등)를 달성했다",
+    "이 수업을 통해 4C(창의, 비판적 사고, 의사소통, 협업) 능력을 습득했다",
+    "나는 이 수업을 만족하여 다른 학생들에게 추천하고 싶다",
+  ];
+
+  const evalFilledCount = evalScores.filter((s) => s > 0).length;
+  const evalAvg = evalFilledCount > 0
+    ? evalScores.filter((s) => s > 0).reduce((a, b) => a + b, 0) / evalFilledCount
+    : 0;
+  const evalAvg100 = evalFilledCount > 0 ? ((evalAvg - 6) / 4) * 100 : 0;
+  const getEvalGrade = (score100: number) => {
+    if (score100 >= 95) return { grade: "1등급", color: "text-blue-700 bg-blue-50" };
+    if (score100 >= 90) return { grade: "2등급", color: "text-emerald-700 bg-emerald-50" };
+    if (score100 >= 85) return { grade: "3등급", color: "text-amber-700 bg-amber-50" };
+    if (score100 > 79) return { grade: "4등급", color: "text-orange-700 bg-orange-50" };
+    return { grade: "5등급", color: "text-rose-700 bg-rose-50" };
+  };
+  const evalGradeInfo = getEvalGrade(evalAvg100);
+
+  const handleEvalScoreChange = (index: number, value: string) => {
+    const num = Number(value);
+    if (value === "" || (num >= 0 && num <= 10)) {
+      setEvalScores((prev) => {
+        const next = [...prev];
+        next[index] = value === "" ? 0 : Math.min(10, Math.max(0, num));
+        return next;
+      });
+    }
+  };
+
+  const generateClaudePrompt = () => {
+    if (!result || !primaryStat) return "";
+    const lines: string[] = [];
+
+    lines.push("# 서일대학교 강의개선보고서 작성 요청");
+    lines.push("");
+    lines.push("아래 데이터를 바탕으로 서일대학교 간호학과 강의개선보고서를 작성해주세요.");
+    lines.push("서일대학교는 한국간호교육인증평가(간호교육인증원)를 준비 중이며,");
+    lines.push("프로그램학습성과(PO) 달성도, 성적분석, CQI(지속적 질 개선) 맥락을 반드시 포함해주세요.");
+    lines.push("");
+    lines.push("## 1. 교과목 정보");
+    lines.push(`- 교과목명: ${result.subjectName}`);
+    lines.push(`- 수강인원: ${result.totalStudents}명`);
+    lines.push("");
+
+    lines.push("## 2. 성적분석 결과");
+    result.stats.forEach((s) => {
+      lines.push(`- ${s.column}: 평균 ${s.mean}점(만점 ${s.maxScore}), 달성률 ${s.achievementRate}% (${s.achievementMet ? "충족" : "미달"})`);
+      lines.push(`  상 ${s.highRate}% / 중 ${s.midRate}% / 하 ${s.lowRate}%`);
+    });
+    lines.push("");
+
+    if (result.poSummaries.length > 0) {
+      lines.push("## 3. PO 달성도");
+      result.poSummaries.forEach((po) => {
+        lines.push(`- ${po.poCode}: 평균 ${po.mean}점, 달성률 ${po.achievementRate}% → ${po.achievementMet ? "충족" : "미달"}`);
+      });
+      lines.push("");
+    }
+
+    lines.push(`## ${result.poSummaries.length > 0 ? "4" : "3"}. 미달성자 현황`);
+    if (result.underperformingStudents.length > 0) {
+      lines.push(`- 미달성 학생: ${result.underperformingStudents.length}명`);
+      result.underperformingStudents.slice(0, 5).forEach((st) => {
+        lines.push(`  - ${st.name}(${st.studentId}): ${st.score}점`);
+      });
+      if (result.underperformingStudents.length > 5) {
+        lines.push(`  - 외 ${result.underperformingStudents.length - 5}명`);
+      }
+    } else {
+      lines.push("- 미달성 학생 없음 (전원 60점 이상)");
+    }
+    lines.push("");
+
+    const evalNum = result.poSummaries.length > 0 ? 5 : 4;
+    if (evalFilledCount > 0) {
+      lines.push(`## ${evalNum}. 기말 강의평가 결과 (6~10점 척도)`);
+      EVAL_QUESTIONS.forEach((q, i) => {
+        if (evalScores[i] > 0) {
+          const isLow = evalScores[i] < evalAvg;
+          lines.push(`- ${i + 1}. ${q}: ${evalScores[i]}점${isLow ? " ⚠️(평균 이하)" : ""}`);
+        }
+      });
+      lines.push(`- 전체 평균: ${evalAvg.toFixed(2)}점 (100점 환산: ${evalAvg100.toFixed(1)}점, ${evalGradeInfo.grade})`);
+      lines.push("");
+    }
+
+    lines.push(`## ${evalFilledCount > 0 ? evalNum + 1 : evalNum}. 작성 요구사항`);
+    lines.push("1. 위 데이터를 기반으로 강의개선보고서 본문을 작성해주세요");
+    lines.push("2. 다음 섹션을 포함해주세요:");
+    lines.push("   - 교과목 개요");
+    lines.push("   - 성적분석 결과 요약");
+    lines.push("   - 프로그램학습성과(PO) 달성도 분석");
+    lines.push("   - 미달성자 현황 및 지도 계획");
+    if (evalFilledCount > 0) {
+      lines.push("   - 강의평가 결과 분석 (낮은 문항 원인 분석 및 개선안 포함)");
+    }
+    lines.push("   - 차년도 강의개선 계획 (구체적 실행방안 포함)");
+    lines.push("3. 간호교육인증평가 자체평가보고서에 첨부할 수 있는 공식 문서 형식으로 작성해주세요");
+    lines.push("4. CQI 관점에서 이전 학기 대비 개선사항과 차년도 개선계획을 명확히 구분해주세요");
+
+    return lines.join("\n");
+  };
+
+  const copyClaudePrompt = async () => {
+    const prompt = generateClaudePrompt();
+    await navigator.clipboard.writeText(prompt);
+    setClaudePromptCopied(true);
+    window.setTimeout(() => setClaudePromptCopied(false), 2000);
   };
 
   if (!result) return null;
@@ -542,6 +663,58 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
             </div>
           </div>
 
+          {/* 기말 강의평가 10문항 입력 */}
+          <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-indigo-600" />
+              기말 강의평가 점수 입력
+              <span className="text-xs font-normal text-gray-400">(6~10점 척도)</span>
+            </h3>
+            <div className="space-y-2">
+              {EVAL_QUESTIONS.map((q, i) => {
+                const isLow = evalScores[i] > 0 && evalFilledCount > 1 && evalScores[i] < evalAvg;
+                return (
+                  <div
+                    key={i}
+                    className={`flex items-start gap-3 rounded-md px-3 py-2 transition-colors ${isLow ? "bg-rose-50 border border-rose-200" : "hover:bg-gray-50"}`}
+                  >
+                    <span className="text-xs text-gray-400 mt-1 w-5 shrink-0 text-right">{i + 1}.</span>
+                    <span className={`text-sm flex-1 ${isLow ? "text-rose-700 font-medium" : "text-gray-700"}`}>
+                      {q}
+                      {isLow && <span className="ml-1 text-[10px] text-rose-500">(평균 이하)</span>}
+                    </span>
+                    <input
+                      type="number"
+                      min={6}
+                      max={10}
+                      step={0.1}
+                      value={evalScores[i] || ""}
+                      onChange={(e) => handleEvalScoreChange(i, e.target.value)}
+                      placeholder="0"
+                      className={`w-16 text-center text-sm border rounded-md py-1 focus:outline-none focus:ring-2 focus:ring-indigo-300 ${isLow ? "border-rose-300 bg-rose-50" : "border-gray-300"}`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            {evalFilledCount > 0 && (
+              <div className="flex items-center gap-4 pt-2 border-t border-gray-100">
+                <div className="text-sm text-gray-600">
+                  평균: <span className="font-bold text-gray-900">{evalAvg.toFixed(2)}점</span>
+                </div>
+                <div className="text-sm text-gray-600">
+                  100점 환산: <span className="font-bold text-gray-900">{evalAvg100.toFixed(1)}점</span>
+                </div>
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded ${evalGradeInfo.color}`}>
+                  {evalGradeInfo.grade}
+                </span>
+                <span className="text-[10px] text-gray-400 ml-auto">
+                  1등급(95~100) 2등급(90~95) 3등급(85~90) 4등급(79초과~85) 5등급(79이하)
+                </span>
+              </div>
+            )}
+          </div>
+
           <Button
             onClick={generateEnhancedReport}
             className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3"
@@ -549,6 +722,38 @@ export default function Step4Results({ results, onBack, onReset }: Props) {
             <FileText className="w-5 h-5 mr-2" />
             보고서 생성
           </Button>
+
+          {/* Claude로 보고서 작성 버튼 */}
+          <div className="rounded-lg border border-purple-200 bg-purple-50/50 p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-purple-800 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-purple-600" />
+              AI로 보고서 작성하기
+            </h3>
+            <p className="text-xs text-purple-600">
+              성적분석 + PO달성도 + 미달성자 현황 + 강의평가 결과를 하나의 프롬프트로 조합하여 클립보드에 복사합니다.
+            </p>
+            <Button
+              onClick={copyClaudePrompt}
+              className="w-full bg-purple-600 hover:bg-purple-700 text-white font-semibold py-3"
+            >
+              {claudePromptCopied ? (
+                <>
+                  <Check className="w-5 h-5 mr-2" />
+                  복사 완료!
+                </>
+              ) : (
+                <>
+                  <ClipboardCopy className="w-5 h-5 mr-2" />
+                  Claude로 보고서 작성 (프롬프트 복사)
+                </>
+              )}
+            </Button>
+            {claudePromptCopied && (
+              <p className="text-xs text-purple-700 bg-purple-100 rounded-md px-3 py-2 text-center">
+                Claude.ai 또는 Gemini에 붙여넣기하면 보고서가 완성됩니다
+              </p>
+            )}
+          </div>
 
           {enhancedReport && (
             <div className="space-y-3">
