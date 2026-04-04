@@ -119,37 +119,36 @@ function buildFromRawRows(rawRows: unknown[][]): ParsedFileData {
     headerLabels[letter] = originalText;
   }
 
-  // Auto-detect max scores from the row just above the header row
-  // That row typically contains max score numbers (e.g. 64, 8, 8)
+  // Auto-detect max scores: scan ALL rows above header row for PO labels and max scores
   const detectedMaxScores: Record<string, number> = {};
   if (headerRowIndex >= 1) {
-    const scoreRow = rawRows[headerRowIndex - 1] as unknown[];
-    // Also check rows above for category names containing PO identifiers
-    const categoryRows = rawRows.slice(0, headerRowIndex - 1);
+    const allAboveRows = rawRows.slice(0, headerRowIndex) as unknown[][];
 
     for (let i = 0; i < totalColumns; i++) {
       const letter = columnIndexToLetter(i + 1);
-      const scoreVal = Number(scoreRow[i]);
 
-      // Check if this column has a PO-like label in any of the category rows above
-      // or in the header row itself
+      // Check if ANY row above has a PO label in this column
       let hasPo = false;
-      const headerText = String(headerRow[i] ?? "").toLowerCase();
-      if (/po\s*[1-7]/i.test(headerText)) {
-        hasPo = true;
-      }
-      for (const catRow of categoryRows) {
-        const catCell = String((catRow as unknown[])[i] ?? "").toLowerCase();
-        if (/po\s*[1-7]/i.test(catCell)) {
+      for (const row of allAboveRows) {
+        const cellText = String(row[i] ?? "").trim();
+        if (/po\s*[1-7]/i.test(cellText)) {
           hasPo = true;
           break;
         }
       }
+      // Also check the header row itself
+      const headerText = String(headerRow[i] ?? "").trim();
+      if (/po\s*[1-7]/i.test(headerText)) hasPo = true;
 
-      // If this column is PO-related and the score row has a valid number
-      if (hasPo && !Number.isNaN(scoreVal) && scoreVal > 0) {
-        detectedMaxScores[letter] = scoreVal;
+      if (!hasPo) continue;
+
+      // Find the largest number in above rows for this column — that's the max score
+      let maxVal = 0;
+      for (const row of allAboveRows) {
+        const v = Number(String(row[i] ?? "").trim());
+        if (!Number.isNaN(v) && v > maxVal) maxVal = v;
       }
+      if (maxVal > 0) detectedMaxScores[letter] = maxVal;
     }
   }
 
